@@ -1,25 +1,3 @@
-"""
-Warehouse Robot Placement
-=========================
-Place N robots on an N x N grid so that no two share a row (front/back),
-a column (side/side), or a diagonal.
-
-Variables : Robot1..RobotN
-Domain    : every cell (row, col) on the grid
-Constraint: for any pair, different row, different column, and
-            |row1-row2| != |col1-col2|
-
-Algorithms compared:
-  1. Baseline Backtracking     - assign robots in order, check, backtrack
-  2. Smart Backtracking        - forward checking (look one step ahead,
-                                 prune neighbours' domains) + MRV ordering
-  3. Min-Conflicts             - local search: start with a full random
-                                 placement, repeatedly move a conflicted
-                                 robot to the cell with the fewest conflicts
-
-Metrics: execution time and number of states explored.
-"""
-
 import random
 import statistics
 import time
@@ -28,11 +6,8 @@ from itertools import product
 N_ROBOTS = 4  # grid is N x N
 
 
-# ----------------------------------------------------------------------------
-# Constraint helpers
-# ----------------------------------------------------------------------------
+
 def in_conflict(a, b):
-    """True if robots at cells a and b would face each other."""
     (r1, c1), (r2, c2) = a, b
     return r1 == r2 or c1 == c2 or abs(r1 - r2) == abs(c1 - c2)
 
@@ -45,12 +20,8 @@ def all_cells(n):
     return list(product(range(n), range(n)))
 
 
-# ----------------------------------------------------------------------------
-# 1. Baseline: plain backtracking
-# ----------------------------------------------------------------------------
+
 def backtracking(n):
-    """Assign Robot1, Robot2, ... in fixed order over the full grid.
-    A 'state' is counted every time a robot is tentatively placed."""
     cells = all_cells(n)
     stats = {"states": 0}
     assignment = []
@@ -71,14 +42,8 @@ def backtracking(n):
     return (list(assignment) if ok else None), stats["states"]
 
 
-# ----------------------------------------------------------------------------
-# 2. Smart backtracking: forward checking + MRV
-# ----------------------------------------------------------------------------
+
 def smart_backtracking(n):
-    """After each placement, remove conflicting cells from every unplaced
-    robot's domain. If any domain becomes empty, backtrack immediately
-    (dead end detected a step ahead). Picks the robot with the smallest
-    remaining domain next (MRV)."""
     stats = {"states": 0}
     domains = {i: set(all_cells(n)) for i in range(n)}
     assignment = {}
@@ -115,14 +80,8 @@ def smart_backtracking(n):
     return ([assignment[i] for i in range(n)] if ok else None), stats["states"]
 
 
-# ----------------------------------------------------------------------------
-# 3. Min-Conflicts local search
-# ----------------------------------------------------------------------------
+
 def min_conflicts(n, max_steps=1000, max_restarts=100, seed=None):
-    """Start with every robot on a random cell. Pick a random robot that is
-    in conflict and move it to the cell that minimises its conflicts.
-    A 'state' is counted for each full arrangement examined (the initial
-    one plus one per move)."""
     rng = random.Random(seed)
     cells = all_cells(n)
     states = 0
@@ -144,9 +103,7 @@ def min_conflicts(n, max_steps=1000, max_restarts=100, seed=None):
     return None, states
 
 
-# ----------------------------------------------------------------------------
-# Validation, display, benchmark
-# ----------------------------------------------------------------------------
+
 def is_valid(solution, n):
     if solution is None or len(solution) != n:
         return False
@@ -161,7 +118,6 @@ def show_grid(solution, n):
 
 
 def run(name, fn, n, repeats=1):
-    """Run an algorithm `repeats` times; return mean time (ms), mean states."""
     times, states_list, last = [], [], None
     for _ in range(repeats):
         t0 = time.perf_counter()
@@ -182,7 +138,6 @@ def main(n=N_ROBOTS, repeats=200):
     results = []
     print(f"\nPlacing {n} robots on a {n}x{n} grid\n" + "=" * 60)
     for name, fn in algos:
-        # Deterministic algorithms need only one run; stochastic ones are averaged.
         r = repeats if "Min-Conflicts" in name else 20
         results.append(run(name, fn, n, repeats=r))
 
