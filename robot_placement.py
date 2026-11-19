@@ -1,10 +1,3 @@
-"""
-Warehouse Robot Placement (simple version)
-
-Place 4 robots on a 4x4 grid so that no two robots share a row,
-a column, or a diagonal. Compares three algorithms by time and by
-the number of states explored.
-"""
 
 import random
 import time
@@ -14,9 +7,6 @@ NUM_ROBOTS = 4
 ALL_CELLS = [(row, col) for row in range(GRID_SIZE) for col in range(GRID_SIZE)]
 
 
-# ---------------------------------------------------------------
-# The rule: do two robots face each other?
-# ---------------------------------------------------------------
 def conflict(a, b):
     row1, col1 = a
     row2, col2 = b
@@ -26,11 +16,7 @@ def conflict(a, b):
     return same_row or same_column or same_diagonal
 
 
-# ---------------------------------------------------------------
-# Algorithm 1: Baseline backtracking
-# Place robots one at a time. If a robot has no safe cell, go back
-# and change the previous robot.
-# ---------------------------------------------------------------
+
 def backtracking():
     states = 0
 
@@ -50,18 +36,10 @@ def backtracking():
     return place_next([]), states
 
 
-# ---------------------------------------------------------------
-# Algorithm 2: Smart backtracking (forward checking)
-# Same idea, but after each placement we remove unsafe cells from
-# the options of the robots still to be placed. If any of them has
-# no options left, we skip this cell right away.
-# ---------------------------------------------------------------
 def smart_backtracking():
     states = 0
 
     def place_next(placed, options):
-        # options[0] = safe cells for the robot we are placing now,
-        # options[1:] = safe cells for the robots still waiting.
         nonlocal states
         if len(placed) == NUM_ROBOTS:
             return placed
@@ -88,12 +66,6 @@ def smart_backtracking():
     return place_next([], start_options), states
 
 
-# ---------------------------------------------------------------
-# Algorithm 3: Min-conflicts
-# Start with all robots in random places. Repeatedly pick a robot
-# that has a conflict and move it to the cell with the fewest
-# conflicts.
-# ---------------------------------------------------------------
 def count_conflicts(robot, cell, robots):
     """How many OTHER robots would conflict with `robot` standing on `cell`?"""
     return sum(conflict(cell, other)
@@ -125,9 +97,6 @@ def min_conflicts(max_steps=100):
             states += 1
 
 
-# ---------------------------------------------------------------
-# Helpers to check and show the answer
-# ---------------------------------------------------------------
 def is_valid(robots):
     return all(not conflict(robots[i], robots[j])
                for i in range(NUM_ROBOTS) for j in range(i + 1, NUM_ROBOTS))
@@ -144,9 +113,6 @@ def print_grid(robots):
         print(line)
 
 
-# ---------------------------------------------------------------
-# Compare the algorithms
-# ---------------------------------------------------------------
 def benchmark(algorithm, runs):
     """Run the algorithm many times and return the averages."""
     total_time = 0
