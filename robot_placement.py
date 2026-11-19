@@ -1,159 +1,175 @@
+"""
+Warehouse Robot Placement (simple version)
+
+Place 4 robots on a 4x4 grid so that no two robots share a row,
+a column, or a diagonal. Compares three algorithms by time and by
+the number of states explored.
+"""
+
 import random
-import statistics
 import time
-from itertools import product
 
-N_ROBOTS = 4  # grid is N x N
-
-
-
-
-def in_conflict(a, b):
-    (r1, c1), (r2, c2) = a, b
-    return r1 == r2 or c1 == c2 or abs(r1 - r2) == abs(c1 - c2)
+GRID_SIZE = 4
+NUM_ROBOTS = 4
+ALL_CELLS = [(row, col) for row in range(GRID_SIZE) for col in range(GRID_SIZE)]
 
 
-def count_conflicts(cell, others):
-    return sum(in_conflict(cell, o) for o in others)
+# ---------------------------------------------------------------
+# The rule: do two robots face each other?
+# ---------------------------------------------------------------
+def conflict(a, b):
+    row1, col1 = a
+    row2, col2 = b
+    same_row = row1 == row2
+    same_column = col1 == col2
+    same_diagonal = abs(row1 - row2) == abs(col1 - col2)
+    return same_row or same_column or same_diagonal
 
 
-def all_cells(n):
-    return list(product(range(n), range(n)))
-
-
-
-def backtracking(n):
-    cells = all_cells(n)
-    stats = {"states": 0}
-    assignment = []
-
-    def solve():
-        if len(assignment) == n:
-            return True
-        for cell in cells:
-            stats["states"] += 1
-            if all(not in_conflict(cell, other) for other in assignment):
-                assignment.append(cell)
-                if solve():
-                    return True
-                assignment.pop()
-        return False
-
-    ok = solve()
-    return (list(assignment) if ok else None), stats["states"]
-
-
-
-def smart_backtracking(n):
-    stats = {"states": 0}
-    domains = {i: set(all_cells(n)) for i in range(n)}
-    assignment = {}
-
-    def solve(domains):
-        if len(assignment) == n:
-            return True
-        # MRV: unassigned robot with fewest legal cells
-        var = min((v for v in domains if v not in assignment),
-                  key=lambda v: len(domains[v]))
-        for cell in sorted(domains[var]):
-            stats["states"] += 1
-            # forward check
-            new_domains = {}
-            dead_end = False
-            for v, dom in domains.items():
-                if v == var or v in assignment:
-                    new_domains[v] = dom
-                    continue
-                pruned = {c for c in dom if not in_conflict(c, cell)}
-                if not pruned:
-                    dead_end = True
-                    break
-                new_domains[v] = pruned
-            if dead_end:
-                continue
-            assignment[var] = cell
-            if solve(new_domains):
-                return True
-            del assignment[var]
-        return False
-
-    ok = solve(domains)
-    return ([assignment[i] for i in range(n)] if ok else None), stats["states"]
-
-
-
-def min_conflicts(n, max_steps=1000, max_restarts=100, seed=None):
-    rng = random.Random(seed)
-    cells = all_cells(n)
+# ---------------------------------------------------------------
+# Algorithm 1: Baseline backtracking
+# Place robots one at a time. If a robot has no safe cell, go back
+# and change the previous robot.
+# ---------------------------------------------------------------
+def backtracking():
     states = 0
 
-    for _ in range(max_restarts):
-        pos = [rng.choice(cells) for _ in range(n)]
-        states += 1
-        for _ in range(max_steps):
-            conflicted = [i for i in range(n)
-                          if count_conflicts(pos[i], pos[:i] + pos[i + 1:]) > 0]
-            if not conflicted:
-                return pos, states
-            i = rng.choice(conflicted)
-            others = pos[:i] + pos[i + 1:]
-            scores = {c: count_conflicts(c, others) for c in cells}
-            best = min(scores.values())
-            pos[i] = rng.choice([c for c, s in scores.items() if s == best])
+    def place_next(placed):
+        nonlocal states
+        if len(placed) == NUM_ROBOTS:          # all robots placed
+            return placed
+
+        for cell in ALL_CELLS:
+            states += 1                         # one state explored
+            if all(not conflict(cell, other) for other in placed):
+                result = place_next(placed + [cell])
+                if result is not None:
+                    return result
+        return None                             # dead end: backtrack
+
+    return place_next([]), states
+
+
+# ---------------------------------------------------------------
+# Algorithm 2: Smart backtracking (forward checking)
+# Same idea, but after each placement we remove unsafe cells from
+# the options of the robots still to be placed. If any of them has
+# no options left, we skip this cell right away.
+# ---------------------------------------------------------------
+def smart_backtracking():
+    states = 0
+
+    def place_next(placed, options):
+        # options[0] = safe cells for the robot we are placing now,
+        # options[1:] = safe cells for the robots still waiting.
+        nonlocal states
+        if len(placed) == NUM_ROBOTS:
+            return placed
+
+        for cell in options[0]:
             states += 1
-    return None, states
+
+            # Look ahead: which cells stay safe for the waiting robots?
+            new_options = []
+            for waiting in options[1:]:
+                still_safe = [c for c in waiting if not conflict(c, cell)]
+                new_options.append(still_safe)
+
+            # If some waiting robot has nowhere to go, skip this cell.
+            if any(len(safe) == 0 for safe in new_options):
+                continue
+
+            result = place_next(placed + [cell], new_options)
+            if result is not None:
+                return result
+        return None
+
+    start_options = [ALL_CELLS] * NUM_ROBOTS
+    return place_next([], start_options), states
 
 
-
-def is_valid(solution, n):
-    if solution is None or len(solution) != n:
-        return False
-    return all(not in_conflict(a, b)
-               for i, a in enumerate(solution) for b in solution[i + 1:])
-
-
-def show_grid(solution, n):
-    labels = {cell: f"R{i + 1}" for i, cell in enumerate(solution)}
-    for r in range(n):
-        print("   " + " ".join(f"{labels.get((r, c), '.'):>3}" for c in range(n)))
+# ---------------------------------------------------------------
+# Algorithm 3: Min-conflicts
+# Start with all robots in random places. Repeatedly pick a robot
+# that has a conflict and move it to the cell with the fewest
+# conflicts.
+# ---------------------------------------------------------------
+def count_conflicts(robot, cell, robots):
+    """How many OTHER robots would conflict with `robot` standing on `cell`?"""
+    return sum(conflict(cell, other)
+               for i, other in enumerate(robots) if i != robot)
 
 
-def run(name, fn, n, repeats=1):
-    times, states_list, last = [], [], None
-    for _ in range(repeats):
-        t0 = time.perf_counter()
-        sol, states = fn(n)
-        times.append((time.perf_counter() - t0) * 1000)
-        states_list.append(states)
-        last = sol
-    return name, last, statistics.mean(times), statistics.mean(states_list)
+def min_conflicts(max_steps=100):
+    states = 0
+
+    while True:   # if we get stuck, restart with a new random layout
+        robots = [random.choice(ALL_CELLS) for _ in range(NUM_ROBOTS)]
+        states += 1
+
+        for _ in range(max_steps):
+            # Which robots currently have a conflict?
+            in_trouble = [i for i in range(NUM_ROBOTS)
+                          if count_conflicts(i, robots[i], robots) > 0]
+
+            if not in_trouble:                  # no conflicts: solved
+                return robots, states
+
+            # Pick one at random and move it to its best cell
+            robot = random.choice(in_trouble)
+            scores = {cell: count_conflicts(robot, cell, robots)
+                      for cell in ALL_CELLS}
+            fewest = min(scores.values())
+            best_cells = [c for c in ALL_CELLS if scores[c] == fewest]
+            robots[robot] = random.choice(best_cells)
+            states += 1
 
 
-def main(n=N_ROBOTS, repeats=200):
-    random.seed(42)
-    algos = [
-        ("Backtracking (baseline)", backtracking),
-        ("Smart Backtracking", smart_backtracking),
-        ("Min-Conflicts", lambda k: min_conflicts(k)),
-    ]
-    results = []
-    print(f"\nPlacing {n} robots on a {n}x{n} grid\n" + "=" * 60)
-    for name, fn in algos:
-        r = repeats if "Min-Conflicts" in name else 20
-        results.append(run(name, fn, n, repeats=r))
+# ---------------------------------------------------------------
+# Helpers to check and show the answer
+# ---------------------------------------------------------------
+def is_valid(robots):
+    return all(not conflict(robots[i], robots[j])
+               for i in range(NUM_ROBOTS) for j in range(i + 1, NUM_ROBOTS))
 
-    base_time = results[0][2]
-    for name, sol, t, s in results:
-        print(f"\n{name}")
-        print(f"  valid: {is_valid(sol, n)}   positions (row, col): {sol}")
-        show_grid(sol, n)
-        print(f"  avg time: {t:.4f} ms   avg states explored: {s:.1f}")
 
-    print("\n" + "=" * 60)
-    print(f"{'Algorithm':<26}{'Time (ms)':>12}{'States':>10}{'vs baseline':>14}")
-    for name, _, t, s in results:
-        print(f"{name:<26}{t:>12.4f}{s:>10.1f}{base_time / t:>13.1f}x")
+def print_grid(robots):
+    for row in range(GRID_SIZE):
+        line = ""
+        for col in range(GRID_SIZE):
+            if (row, col) in robots:
+                line += f" R{robots.index((row, col)) + 1}"
+            else:
+                line += "  ."
+        print(line)
+
+
+# ---------------------------------------------------------------
+# Compare the algorithms
+# ---------------------------------------------------------------
+def benchmark(algorithm, runs):
+    """Run the algorithm many times and return the averages."""
+    total_time = 0
+    total_states = 0
+    for _ in range(runs):
+        start = time.perf_counter()
+        solution, states = algorithm()
+        total_time += time.perf_counter() - start
+        total_states += states
+    return solution, total_time / runs * 1000, total_states / runs
 
 
 if __name__ == "__main__":
-    main()
+    algorithms = [
+        ("Backtracking (baseline)", backtracking),
+        ("Smart Backtracking", smart_backtracking),
+        ("Min-Conflicts", min_conflicts),
+    ]
+
+    print(f"{'Algorithm':<26}{'Time (ms)':>10}{'States':>9}   Valid?")
+    for name, algorithm in algorithms:
+        solution, avg_ms, avg_states = benchmark(algorithm, runs=200)
+        print(f"{name:<26}{avg_ms:>10.4f}{avg_states:>9.1f}   {is_valid(solution)}")
+
+        print_grid(solution)
+        print()
