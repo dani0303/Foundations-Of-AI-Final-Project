@@ -7,6 +7,7 @@ N_ROBOTS = 4  # grid is N x N
 
 
 
+
 def in_conflict(a, b):
     (r1, c1), (r2, c2) = a, b
     return r1 == r2 or c1 == c2 or abs(r1 - r2) == abs(c1 - c2)
