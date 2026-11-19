@@ -62,6 +62,9 @@ def print_grid(robots):
         print(line)
 
 
+# ---------------------------------------------------------------
+# Compare the algorithms
+# ---------------------------------------------------------------
 def benchmark(algorithm, runs):
     """Run the algorithm many times and return the averages."""
     total_time = 0
