@@ -1,5 +1,6 @@
 
 import random
+import statistics
 import time
 
 GRID_SIZE = 4
@@ -156,32 +157,67 @@ def print_grid(robots):
 # ---------------------------------------------------------------
 # Benchmark both algorithms
 # ---------------------------------------------------------------
+def run_once(algorithm):
+    """Run an algorithm once and return the stats for that single run."""
+    start = time.perf_counter()
+    solution, states = algorithm()
+    elapsed_ms = (time.perf_counter() - start) * 1000
+
+    return {
+        "solution": solution,
+        "time_ms": elapsed_ms,
+        "states": states,
+        "valid": is_valid(solution),
+    }
+
+
+def summarize(values):
+    """Return (min, avg, max, std dev) for a list of numbers."""
+    if not values:
+        return 0.0, 0.0, 0.0, 0.0
+    return (
+        min(values),
+        statistics.mean(values),
+        max(values),
+        statistics.pstdev(values),
+    )
+
+
 def benchmark(algorithm, runs):
-    total_time = 0
-    total_states = 0
-    successful_runs = 0
-    best_solution = None
+    """Run an algorithm several times, keeping the stats of every run."""
+    run_stats = [run_once(algorithm) for _ in range(runs)]
 
-    for _ in range(runs):
+    times = [run["time_ms"] for run in run_stats]
+    states = [run["states"] for run in run_stats]
+    successes = sum(run["valid"] for run in run_stats)
 
-        start = time.perf_counter()
-        solution, states = algorithm()
-        elapsed = time.perf_counter() - start
+    best_solution = next(
+        (run["solution"] for run in run_stats if run["valid"]), None
+    )
 
-        total_time += elapsed
-        total_states += states
+    return {
+        "runs": run_stats,
+        "solution": best_solution,
+        "time": summarize(times),
+        "states": summarize(states),
+        "success_rate": successes / runs * 100,
+    }
 
-        if is_valid(solution):
-            successful_runs += 1
 
-            if best_solution is None:
-                best_solution = solution
+def print_run_table(name, result):
+    """Print the stats of every individual run for one algorithm."""
+    print(f"\n{name}: per-run results")
+    print(f"{'Run':>5}{'Time (ms)':>14}{'States':>10}{'Valid':>8}   Solution")
+    print("-" * 75)
 
-    avg_time = (total_time / runs) * 1000
-    avg_states = total_states / runs
-    success_rate = (successful_runs / runs) * 100
-
-    return best_solution, avg_time, avg_states, success_rate
+    for i, run in enumerate(result["runs"], start=1):
+        print(
+            f"{i:>5}"
+            f"{run['time_ms']:>14.4f}"
+            f"{run['states']:>10}"
+            f"{'yes' if run['valid'] else 'no':>8}   "
+            f"{run['solution']}"
+        )
 
 
 # ---------------------------------------------------------------
@@ -202,32 +238,31 @@ if __name__ == "__main__":
     print("=" * 75)
 
     for name, algorithm in algorithms:
-
-        solution, avg_ms, avg_states, success_rate = benchmark(
-            algorithm, RUNS
-        )
-
-        results.append(
-            (name, solution, avg_ms, avg_states, success_rate)
-        )
+        result = benchmark(algorithm, RUNS)
+        results.append((name, result))
+        print_run_table(name, result)
 
     # Display comparison
-    print(f"\n{'Algorithm':<20}{'Time (ms)':>12}"
-          f"{'States':>12}{'Success':>12}")
+    print(f"\n\nSUMMARY ({RUNS} runs per algorithm)")
+    print("=" * 75)
+    print(f"{'Algorithm':<16}{'Metric':<11}"
+          f"{'Min':>11}{'Avg':>11}{'Max':>11}{'Std Dev':>11}")
+    print("-" * 71)
 
-    print("-" * 56)
-
-    for name, solution, avg_ms, avg_states, success_rate in results:
-
-        print(
-            f"{name:<20}"
-            f"{avg_ms:>12.4f}"
-            f"{avg_states:>12.1f}"
-            f"{success_rate:>11.1f}%"
-        )
+    for name, result in results:
+        for label, key, fmt in (("Time (ms)", "time", ".4f"),
+                                ("States", "states", ".1f")):
+            low, avg, high, std = result[key]
+            print(
+                f"{name if key == 'time' else '':<16}{label:<11}"
+                f"{low:>11{fmt}}{avg:>11{fmt}}{high:>11{fmt}}{std:>11{fmt}}"
+            )
+        print(f"{'':<16}{'Success':<11}{result['success_rate']:>43.1f}%")
+        print("-" * 71)
 
     # Display solutions
-    for name, solution, avg_ms, avg_states, success_rate in results:
+    for name, result in results:
+        solution = result["solution"]
 
         print(f"\n{name} Robot Arrangement")
         print("-" * 35)
