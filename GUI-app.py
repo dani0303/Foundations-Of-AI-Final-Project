@@ -114,14 +114,45 @@ def rearrange_robots():
         algorithm = robot_placement.backtracking
         algorithm_name = "Backtracking"
 
-    positions, _states = algorithm()
-    if not robot_placement.is_valid(positions):
+    run = robot_placement.run_once(algorithm)
+    record_run(algorithm_name, run)
+
+    if not run["valid"]:
         status.config(text=f"{algorithm_name} did not find a valid arrangement. Try again.")
         return
 
-    for robot, (row, column) in zip(robots, positions):
+    for robot, (row, column) in zip(robots, run["solution"]):
         robot.place(row, column)
-    status.config(text=f"Robots rearranged with {algorithm_name}.")
+    status.config(
+        text=f"{algorithm_name}: {run['time_ms']:.4f} ms, {run['states']} states."
+    )
+
+
+def record_run(algorithm_name, run):
+    """Log one solver run and refresh the per-algorithm summary."""
+    run_history.setdefault(algorithm_name, []).append(run)
+    run_number = sum(len(runs) for runs in run_history.values())
+
+    stats_log.config(state=tk.NORMAL)
+    stats_log.insert(
+        tk.END,
+        f"{run_number:>4}  {algorithm_name:<14}{run['time_ms']:>11.4f}"
+        f"{run['states']:>9}{'yes' if run['valid'] else 'no':>7}\n",
+    )
+    stats_log.see(tk.END)
+    stats_log.config(state=tk.DISABLED)
+
+    lines = []
+    for name, runs in run_history.items():
+        _, avg_time, _, _ = robot_placement.summarize([r["time_ms"] for r in runs])
+        low, avg_states, high, _ = robot_placement.summarize([r["states"] for r in runs])
+        success = sum(r["valid"] for r in runs) / len(runs) * 100
+        lines.append(
+            f"{name}: {len(runs)} runs | avg {avg_time:.4f} ms | "
+            f"states avg {avg_states:.1f} (min {low}, max {high}) | "
+            f"success {success:.0f}%"
+        )
+    summary.config(text="\n".join(lines))
 
 
 def randomly_rearrange_robots():
@@ -162,6 +193,23 @@ tk.Checkbutton(
 ).pack(side=tk.LEFT, padx=8, pady=6)
 status = tk.Label(controls, text="Robots are randomly placed.", anchor="w")
 status.pack(side=tk.LEFT, padx=8)
+
+# Stats panel: a log of every solver run plus a running summary per algorithm.
+stats_frame = tk.Frame(window)
+stats_frame.pack(side=tk.BOTTOM, fill=tk.X)
+summary = tk.Label(
+    stats_frame, text="No solver runs yet.", anchor="w", justify=tk.LEFT,
+    font=("Consolas", 9)
+)
+summary.pack(fill=tk.X, padx=8, pady=(4, 0))
+tk.Label(
+    stats_frame,
+    text=f"{'Run':>4}  {'Algorithm':<14}{'Time (ms)':>11}{'States':>9}{'Valid':>7}",
+    anchor="w", font=("Consolas", 9, "bold")
+).pack(fill=tk.X, padx=8)
+stats_log = tk.Text(stats_frame, height=8, font=("Consolas", 9), state=tk.DISABLED)
+stats_log.pack(fill=tk.X, padx=8, pady=(0, 6))
+run_history = {}
 
 canvas = tk.Canvas(window, background="#eeeeee", highlightthickness=0)
 canvas.pack(fill=tk.BOTH, expand=True)
